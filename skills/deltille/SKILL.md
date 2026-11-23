@@ -39,8 +39,9 @@ Additionally, it is possible to query and profile spatial data structures by tra
 Run all commands from the repository root (the folder containing `Package.swift`).
 
 - Build: `swift build`
-- Test everything: `swift test`
-- Lint: `swiftformat --lint`
+- Test everything: `swift test --enable-code-coverage`
+- Lint: `swiftformat . --lint`
+- Format: `swiftformat .`
 
 Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftformat`.
 
@@ -64,7 +65,7 @@ Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftforma
 3. Stop on failure. Do not simply repeat the same command, change unrelated code or make speculative changes.
 4. Document the failure. Report the original objective, what was tried, the results of both attempts and the suspected cause.
 5. Preserve the state. Do not undo unrelated working changes, suppress errors or claim success when the task has not succeeded.
-6. Continue safely. If the failed task is part of a larger workflow, continue with independent tasks that to not rely upon its success. Otherwise stop and ask the user how they want to proceed.
+6. Continue safely. If the failed task is part of a larger workflow, continue with independent tasks that do not rely upon its success. Otherwise stop and ask the user how they want to proceed.
 
 ## Versioning
 
@@ -133,6 +134,53 @@ Deltille defines a system of flat-topped hexagons and pointy-topped triangles us
 
 Both hexagonal and triangular grids assert that the origin [0, 0, 0] defines the center of a flat-topped hexagon and a pointy-topped triangle.
 
+## Architecture
+
+The library is organized around protocols. Concrete tile types conform to `Tile` and expose their associated types as nested types (e.g. `Hexagon.Vertex`, `Triangle.Rotation`).
+
+### Protocol Hierarchy
+
+- `Coordinate` — base of all grid-space types: integer `x`, `y`, `z`; `sum`, `equalToZero`, `equalToOne`, `equalToNegativeOne`; `+`, `-`, `*` operators; `distance(_:)`; static `zero`, `one`, `unitX`, `unitY`, `unitZ`
+- `Rotatable` — `rotate(_:)` with an associated rotation type
+- `Tile: Coordinate, Rotatable` — the core protocol. Associated types: `C: Corner`, `D: Tile` (dual tile type), `E: Edge`, `SI: Sieve`, `ST: Stencil`, `V: Vertex`
+- `Vertex: Coordinate` — a lattice vertex. Associated `T: Tile`. Exposes `tiles` (adjacent tiles) and `vertices` (adjacent vertices)
+- `Corner` — `CaseIterable` enum of a tile's corners, with adjacency to neighbouring corners and edges
+- `Edge` — `CaseIterable` enum of a tile's edges, with adjacency to neighbouring corners and edges
+- `Rotation` — rotation as `turns` with `wrap(_:)`, `radians`, and static `identity`, `clockwise`, `counterClockwise`
+- `Footprint` — an origin tile plus a list of tiles: `footprint`, `perimeter(_:)`, `vertices(_:)`, `intersects(_:)`, `unique(_:_:)`
+- `Sieve` — the tile and vertex set for a scale: `origin`, `scale`, `tiles`, `vertices`
+- `Stencil` — a subdivided geometric representation: `center`, `perimeter`, `division(_:)`, `vertex(_:)`
+- `Scale` — enum: `.tile`, `.chunk`, `.region` (`.default` is `.tile`)
+
+### Concrete Types
+
+- `Hexagon: Tile` — flat-topped hexagon (sum == 0). Nested `Corner`, `Edge`, `Footprint`, `Rotation`, `Sieve`, `Stencil`, `Vertex` types. `D = Triangle`
+- `Triangle: Tile` — per-tile orientation: `isPointy` (sum == 0) or flat (sum == -1). Same nested types. `D = Hexagon`
+
+### Key Tile API
+
+- `init(_ vector:_ lattice:)` — world-space to grid-space conversion
+- `adjacent` — ordered set of neighbouring tiles, one per edge
+- `neighbour(_ edge:)` — the tile across the given edge
+- `vertex(_ corner:_ scale:)` / `vertices(_ scale:)` — lattice vertex for a corner, or all corners
+- `corner(_ vertex:_ scale:)` — the corner a lattice vertex belongs to, if any
+- `closest(vertex:_ scale:_ lattice:)` — the nearest vertex to a world-space vector
+- `contains(_ vector:_ scale:_ lattice:)` — whether a world-space vector lies within the tile at a given scale
+- `disc(_ radius:)` — all tiles within a hexagonal distance radius
+- `distance(_ other:)` — distance between tiles (Manhattan / 2 for `Hexagon`)
+- `child(_ size:)` / `parent(_ size:)` — scale hierarchy mapping (see Scale Transposition)
+- `transpose(_ from:_ to:)` — map a tile between scales
+- `sieve(_ scale:)` — the tile and vertex set for a scale
+- `stencil(_ scale:)` — the subdivided geometric representation
+- `size(for:)` — the size parameter for a scale
+- `circumcircle(_:)` / `incircle(_:)` — world-space radii
+- `intersects(_ bounds:_ scale:_ lattice:)` and `Tile.intersecting(_ bounds:_ scale:_ lattice:)` — bounds queries using Euclid's `Bounds`
+- `Collection where Element: Tile` — `bounds(_:_:)`, `transpose(_:_:)`, `unique(_:_:)`
+
+### Extensions
+
+`Sources/Deltille/Extensions/` holds shared helpers: `Double.sqrt3d2` / `Double.sqrt3d3` constants, `Int.floorDivision`, and the `Vector` initializers from `Hexagon.Vertex` / `Triangle.Vertex` (the vector conversion formulas).
+
 ## Grid Coordinates
 
 - Use integer cube-like coordinates x, y, z where x + y + z = 0
@@ -152,15 +200,12 @@ Both hexagonal and triangular grids assert that the origin [0, 0, 0] defines the
 - 60° clockwise rotation: (x, y, z) → (-z, -x, -y)
 - 60° counter-clockwise rotation: (x, y, z) → (-y, -z, -x)
 
-### Triangular Lattice (Pointy-topped)
-- Origin is centre of a pointy-topped triangle
-- Triangle orientation alternates: pointy-up and pointy-down
-- Cube coordinate constraint: x + y + z = 0 for centres
-- 120° clockwise rotation: (x, y, z) → (y, z, x)
-- 120° counter-clockwise rotation: (x, y, z) → (z, x, y)
-
-### Triangular Lattice (Flat-topped)
-- Cube coordinate constraint: x + y + z = -1 for centres
+### Triangular Lattice
+- Origin is centre of a pointy triangle
+- There is a single `Triangle` type; orientation is a per-tile property, not a separate lattice:
+  - Pointy (pointy-up): x + y + z == 0, `isPointy` is true
+  - Flat (pointy-down): x + y + z == -1, `isPointy` is false
+- Adjacent triangles always have opposite orientation
 - 120° clockwise rotation: (x, y, z) → (y, z, x)
 - 120° counter-clockwise rotation: (x, y, z) → (z, x, y)
 
@@ -268,11 +313,11 @@ public func rotate(_ rotation: Rotation) -> Self {
 
 ### Hexagon Neighbours (6 edges)
 - `e0`: (+1, 0, -1)
-- `e1`: (+1, -1, 0)
-- `e2`: (0, -1, +1)
+- `e1`: (0, +1, -1)
+- `e2`: (-1, +1, 0)
 - `e3`: (-1, 0, +1)
-- `e4`: (-1, +1, 0)
-- `e5`: (0, +1, -1)
+- `e4`: (0, -1, +1)
+- `e5`: (+1, -1, 0)
 
 ### Triangle Neighbours (3 edges)
 - `e0`: (+1, 0, 0) or (-1, 0, 0) depending on orientation

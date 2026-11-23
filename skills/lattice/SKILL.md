@@ -18,7 +18,7 @@ Platforms: iOS 17+, macOS 15+ (see `Package.swift`).
 
 ## Purpose
 
-Build on top of Deltille and SpriteKit, Lattice provides the hierarchical data structures needed to efficiently query and render data persisted and constrained to a grid.
+Built on top of Deltille, Lattice provides the hierarchical data structures needed to efficiently query and render data persisted and constrained to a grid.
 
 The built-in concepts are baked into three categories:
 - Data persistence keyed by a grid vertex
@@ -27,7 +27,7 @@ The built-in concepts are baked into three categories:
 
 The key concept is to provide a separation between the data persistence and scene geometry whilst loosely coupling the two together into a performant, topological graph constrained by a fixed grid. Lattice offers data structures for both hexagonal and triangular grids with the option to store data at either the tile center or its corner vertices.
 
-You could use the provided data types to model a scene graph within SpriteKit defining a hierarchical structure for grouping smaller tiles into a larger collection of chunks and regions to facilitate optimized grid chunk loading and caching at runtime. For example, in a game engine you could model terrain using a height map with values stored at the shared corner vertices of a triangular grid which is then efficiently queried and rendered into chunks of a fixed size.
+You could use the provided data types to model a scene graph defining a hierarchical structure for grouping smaller tiles into a larger collection of chunks and regions to facilitate optimized grid chunk loading and caching at runtime. For example, in a game engine you could model terrain using a height map with values stored at the shared corner vertices of a triangular grid which is then efficiently queried and rendered into chunks of a fixed size.
 
 A lattice could be used to store movement costs between tile vertices which can be profiled and traversed to draw a heat map of the possible connections to be used for optimized path finding. This could represent a traversal graph, or topological structure that can be efficiently queried at runtime.
 
@@ -46,7 +46,9 @@ Lattices which store vertex-based data can be utilised to define continuous surf
 Run all commands from the repository root (the folder containing `Package.swift`).
 
 - Build: `swift build`
-- Test everything: `swift test` (note: tests require Swift Testing framework)
+- Test everything: `swift test --enable-code-coverage`
+- Lint: `swiftformat . --lint`
+- Format: `swiftformat .`
 
 Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftformat`.
 
@@ -134,7 +136,6 @@ Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftforma
 
 - [Deltille](https://github.com/zilmarinen/Deltille) - a Swift library for working with hexagonal and triangular grid systems
 - [Euclid](https://github.com/nicklockwood/Euclid) — a Swift library for 3D geometry and mesh generation
-- [SpriteKit](https://developer.apple.com/documentation/spritekit) - a general-purpose framework for drawing shapes, particles, text, images, and video in two dimensions
 - [Swift Collections](https://github.com/apple/swift-collections/tree/main) — an open-source package of data structure implementations
 
 # Documentation
@@ -145,7 +146,7 @@ Data is persisted in a data store type which is appropriate to the lattice type.
 
 Data stores partition and persist types conforming to `DataStoreValue` hierarchically using the `Coordinate` keyed to the appropriate grid type. A data store can be queried for a `Wedge` which contains a subset of the values present for a given set of keys. This allows for the store to be queried in chunks for a given scale. Data stores only persist data; they do not persist state used for dirty propagation.
 
-A `TileGrid` and its children (see `TileRegion` and `TileChunk`) define a hierarchy of SpriteKit nodes which propagate changes to the data store to efficiently transform and render the data visually.
+A `TileGrid` and its children (see `TileRegion` and `TileChunk`) define a hierarchy of nodes which propagate changes to the data store to efficiently transform and render the data visually.
 
 The `TileLattice` and `VertexLattice` types synchronize the data store and tile grids to provide updates to the geometry as the data is changed. When a data store value is added, removed, or updated, the lattice coordinates the dirty propagation from the data store bounds in grid space to the tile grid which is marked as dirty to be cleaned on the next rendering loop.
 
