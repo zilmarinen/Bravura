@@ -7,8 +7,7 @@ description: Implement, refactor, and test Swift features while preserving exist
 
 ## Objective
 
-Implement small, correct, maintainable Swift changes
-that integrate with the existing project.
+Implement small, correct, maintainable Swift changes that integrate with the existing project.
 
 ## Before changing code
 
@@ -51,8 +50,7 @@ that integrate with the existing project.
 2. Cover normal cases, boundary conditions, and invalid inputs.
 3. Run the relevant tests using the project's existing workflow.
 4. Build the affected target when possible.
-5. Never claim a build or test succeeded without actually
-   running it and checking the result.
+5. Never claim a build or test succeeded without actually running it and checking the result.
 
 ## Completion report
 

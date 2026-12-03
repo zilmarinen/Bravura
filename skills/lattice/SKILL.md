@@ -39,7 +39,7 @@ Lattices which store vertex-based data can be utilised to define continuous surf
 
 - `Package.swift` — package manifest (Swift tools version 6.4)
 - `Sources/Lattice/` — library code. Public API lives here
-- `Tests/LatticeTests/` — tests, mirroring the Sources structure
+- `Tests/LatticeTests/` — tests, organized by grid type (`Hexagon/`, `Triangle/`), then by layer (`Data Store/`, `Lattice/`)
 
 ## Commands
 
@@ -94,7 +94,7 @@ Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftforma
 - No force unwraps (`!`) or `try!` outside tests
 - Complex algorithms need inline comments explaining the approach
 - 4-space indentation, max line length 140
-- Trailing commas in multi-line collection literals and argument lists
+- No trailing commas in multi-line collection literals or argument lists
 - Follow the Swift API Design Guidelines
 - Types: UpperCamelCase. Functions, properties: lowerCamelCase
 - Boolean properties read as assertions: `isEnabled`, `hasContent`
@@ -144,24 +144,24 @@ Lattice builds upon the hexagonal and triangular grid framework provided by the 
 
 Data is persisted in a data store type which is appropriate to the lattice type. For example, to store values at the corner vertex of a tile you would use a `VertexDataStore`. Alternatively, to store values at the center point of a tile you would use a `TileDataStore`. These two types differ in how they are keyed by the data store. To reiterate: A vertex data store persists values on a grid's tile corner vertices. A tile data store persists values on a grid's tile center vertices.
 
-Data stores partition and persist types conforming to `DataStoreValue` hierarchically using the `Coordinate` keyed to the appropriate grid type. A data store can be queried for a `Wedge` which contains a subset of the values present for a given set of keys. This allows for the store to be queried in chunks for a given scale. Data stores only persist data; they do not persist state used for dirty propagation.
+Data stores partition and persist types conforming to `DataStoreValue` hierarchically, keyed by the value's `Coordinate`. A data store can be queried for a `Wedge` for a given `Sieve` (a scale-scoped window of the grid), which contains the values present within that window. This allows for the store to be queried in chunks for a given scale. Data stores only persist data; they do not persist state used for dirty propagation.
 
-A `TileGrid` and its children (see `TileRegion` and `TileChunk`) define a hierarchy of nodes which propagate changes to the data store to efficiently transform and render the data visually.
+A `TileGrid` and its children (see `TileRegion` and `TileChunk`) define a hierarchy of nodes which track dirty state. Dirty propagation flows from the data store to the grid: when values change, the affected chunks and regions are marked dirty so the geometry can be efficiently re-rendered.
 
-The `TileLattice` and `VertexLattice` types synchronize the data store and tile grids to provide updates to the geometry as the data is changed. When a data store value is added, removed, or updated, the lattice coordinates the dirty propagation from the data store bounds in grid space to the tile grid which is marked as dirty to be cleaned on the next rendering loop.
+The `TileLattice` and `VertexLattice` types synchronize the data store and tile grid to provide updates to the geometry as the data is changed. When a value is added, removed, or updated, the lattice updates the data store and then propagates the value's footprint to the tile grid, marking the affected chunks and regions dirty to be cleaned on the next rendering loop.
 
-A lattice can be queried for a `Slice` which contains both the grid chunks and data store values for a given set of keys. You might write these to disk or otherwise manipulate and persist these elsewhere to be used as data in a level editor or document-based macOS application.
+A lattice can be queried for a `Slice` for a given tile (queried at region scale), which contains the grid `TileRegion` for that tile and the data store chunks intersecting it. You might write these to disk or otherwise manipulate and persist these elsewhere to be used as data in a level editor or document-based macOS application.
 
 ### Grid Type Mappings
 
-One key rule is that the `TileGrid` and the `DataStore` types do not always share the same underlying grid type. This is a key concept of Lattice and is important for allowing conversion between grid types for partitioning.
+One key rule is that the `TileGrid` and the `DataStore` types do not always share the same underlying grid type. This is a key concept of Lattice and is important for allowing conversion between grid types for partitioning. For a `TileLattice`, both use the same grid type. For a `VertexLattice`, the grid uses the dual of the value's tile type (`V.T.D`), while the data store is keyed by the value's tile type (`V.T`) at double the lattice size.
 
 | Lattice Type | Grid Type | Data Store Type | Lattice Size |
 |--------------|-----------|-----------------|--------------|
 | `TileLattice` for triangles | Triangular | Triangular `TileDataStore` | `1.0` |
-| `VertexLattice` for triangle vertices | Hexagonal | Triangular `VertexDataStore` | `1.0` (data store uses `2.0`) |
+| `VertexLattice` for triangle vertices | Triangular | Hexagonal `VertexDataStore` | `1.0` (data store uses `2.0`) |
 | `TileLattice` for hexagons | Hexagonal | Hexagonal `TileDataStore` | `1.0` |
-| `VertexLattice` for hexagon vertices | Triangular | Hexagonal `VertexDataStore` | `1.0` (data store uses `2.0`) |
+| `VertexLattice` for hexagon vertices | Hexagonal | Triangular `VertexDataStore` | `1.0` (data store uses `2.0`) |
 
 **Important:** The lattice size parameter passed to the lattice initializer differs from the lattice size used by the underlying data store:
 - For a `TileLattice`, the lattice size is `1.0` (tile-based)
@@ -171,30 +171,32 @@ One key rule is that the `TileGrid` and the `DataStore` types do not always shar
 
 Lattice follows a layered architecture with clear separation of concerns:
 
+### Foundation
+- **LatticeNode**: Open `@MainActor` base class (`Codable`, `Equatable`, `Hashable`) for every node across the data store, grid, and lattice layers. Provides the parent/children hierarchy plus the node's `tile`, `scale`, and `lattice` size
+
 ### Data Layer
 - **DataStore**: Abstract protocol for persisting `DataStoreValue` instances
   - `TileDataStore`: Stores values at tile centers (keyed by tile coordinates)
   - `VertexDataStore`: Stores values at vertex coordinates (keyed by vertex coordinates)
 - **DataStoreChunk**: Stores a collection of values for a specific chunk region
 - **DataStoreRegion**: Container for multiple chunks, forming a larger region
-- **DataStoreNode**: Base class for all data store nodes providing persistence support
 
 ### Grid Layer
 - **Grid**: Abstract protocol for spatial partitioning and dirty propagation
   - `TileGrid`: Manages tile chunks organized by regions for dirty state tracking
 - **TileRegion**: Spatial region containing chunks for rendering optimization
-- **TileChunk**: Smallest renderable unit containing a tile's geometry and dirty state
+- **TileChunk**: Smallest renderable unit containing a tile coordinate and dirty state (geometry is produced by the user's `clean` implementation)
 
 ### Lattice Layer
-- **Lattice**: Main abstraction combining data store and grid for bidirectional updates
+- **Lattice**: Main abstraction combining data store and grid, coordinating dirty propagation from store changes to the grid
   - `TileLattice`: Tile-centered lattice (triangular/hexagonal grids)
   - `VertexLattice`: Vertex-centered lattice using dual grid transformations
 
 ### Core Protocols
 - **DataStoreValue**: Represents a value anchored to a grid with a footprint (set of coordinates affected)
-- **Wedge**: Read-only view of data within a specific region
-- **Slice**: Complete view of grid chunks and their associated data values
-- **Soilable**: Protocol for dirty state propagation (tracks dirty state and cleaning operations)
+- **Wedge**: Read-only view of data within a `Sieve` (a scale-scoped window of the grid)
+- **Slice**: View of a grid `TileRegion` and the data store chunks intersecting it
+- **Soilable**: Internal protocol for dirty state propagation (tracks dirty state and cleaning operations)
 
 The key architectural principle is the separation between data persistence (`DataStore`) and spatial rendering (`Grid`), connected through the `Lattice` class which coordinates dirty state propagation between the two.
 
@@ -229,7 +231,19 @@ private struct TerrainHeight: DataStoreValue {
 }
 ```
 
-Here the `TerrainHeight` struct stores the `elevation` keyed by the `Triangle.Vertex`. The `Terrain` is a `VertexLattice` with a hexagonal grid type (inferred from `V.K.T == V.T.D.SI.T` where `D` is the dual grid transformation).
+Here the `TerrainHeight` struct stores the `elevation` keyed by the `Triangle.Vertex`. The `Terrain` is a `VertexLattice` with a triangular grid type: the grid is typed by the dual of the value's tile type (`V.T.D`), enforced by the constraint `V.K.T == V.T.D`, so for `T = Hexagon` the grid uses `Hexagon.D == Triangle`. The data store, meanwhile, is keyed by `Hexagon` tiles at double the lattice size.
+
+Note that `SI` in the type constraints is the `Sieve` associated type (a scale-scoped window of tiles and vertices), not a grid transformation.
+
+Subclasses must override `clean(_:sieve:wedge:)` to produce the geometry for a dirty chunk; the base implementation calls `fatalError`. Return a non-empty `CGPath` for chunks that still contain data — an empty path removes the chunk from the grid.
+
+## Key API notes
+
+- **`@MainActor` isolation**: `LatticeNode` — and therefore every data store, grid, region, chunk, lattice, and slice — is `@MainActor`-isolated. Interact with lattice types from the main actor (test suites are marked `@MainActor` for this reason).
+- **`Scale` hierarchy**: Nodes exist at three scales — `.tile`, `.chunk`, `.region` (chunk size 7 / region size 31 for triangles, 3 / 7 for hexagons). `transpose(_ from: Scale, _ to: Scale)` converts coordinates between scales; `unique(_ from: Scale, _ to: Scale)` does so for collections.
+- **`Sieve`**: A scale-scoped window of the grid containing the `tiles` and `vertices` it covers. Sieves drive `wedge(for:)` on data stores and are passed to `clean(chunk:sieve:wedge:)` during rendering.
+- **`Stitch` / `Weave`**: Public types for grouping values by tile. A `Stitch` holds the values at a single tile's vertices; a `Weave` holds a collection of stitches. `DataStoreWedge.weave(sieve:)` converts a wedge into a `Weave`.
+- **Mandatory `clean` override**: Subclasses must implement `clean(_:sieve:wedge:)` (the base calls `fatalError`) — see Implementation.
 
 # References
 
