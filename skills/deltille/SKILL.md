@@ -3,7 +3,7 @@ name: deltille
 description: Implement and debug grid coordinate operations, hierarchy mappings, and geometric traversal. Use when modifying the triangular and hexagonal grid lattices in the Deltille package.
 metadata:
     author: Zack Brown (zilmarinen)
-    version: "1.0"
+    version: "1.1"
 ---
 
 # Role
@@ -47,7 +47,7 @@ Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftforma
 
 ## Definition of done
 
-`swift build` succeeds with no new warnings, `swift test` passes, lint is clean, and the summary explains the change.
+`swift build` succeeds with no new warnings, `swift test` passes, lint is clean, DocC comments are in sync for any public API touched, and the summary explains the change.
 
 ## Workflow for a change
 
@@ -127,6 +127,55 @@ Never edit or delete anything in `.build/`, `.git`, `.gitignore` or `.swiftforma
 
 - [Euclid](https://github.com/nicklockwood/Euclid) — a Swift library for 3D geometry and mesh generation
 - [Swift Collections](https://github.com/apple/swift-collections/tree/main) — an open-source package of data structure implementations
+
+# DocC
+
+The public API is documented with [DocC](https://www.swift.org/documentation/docc/). Any change that adds or modifies public API must keep the documentation complete and accurate in the same change.
+
+## Doc comments
+
+- Every public type, property, method and initializer gets a `///` doc comment: a one-line summary, `- Parameters:` and `- Returns:` where applicable, and a ` ```swift ` usage example where it adds value
+- Document the actual behaviour of the code, not the README or this skill, when they differ
+- Internal and private symbols are not documented
+- When a public signature changes, update its doc comment; when a public symbol is removed, remove its doc comment and any links to it
+
+## Catalog
+
+- The catalog lives at `Sources/Deltille/Documentation.docc/` and is discovered automatically. Do not add the DocC plugin or any other dependency to `Package.swift` without asking first
+- `Deltille.md` is the root page with curated Topics: Tile Types, Protocols, Scale, Concepts. New public types are added to the matching Topics section in the same change
+- Concept articles live alongside the root page: `CoordinateSystem.md`, `ScaleHierarchy.md`, `Rotating.md`, `Footprints.md`. A new concept that deserves its own page gets a new article linked from the Concepts section
+
+## Link rules
+
+- Symbol links use double backticks: properties without parentheses (``Coordinate/equalToZero``), methods with parentheses (``Tile/size(for:)``); unlabeled init parameters are `_` (``Hexagon/init(_:_:)``)
+- Overload disambiguation by parameter type only works for concrete types declared in Deltille. `Self`, associated types (`T`), `any` types and types from other modules (e.g. Euclid's `Vector`) do not resolve; if an overload cannot be disambiguated, use inline code instead
+- Extension members on types from other modules (`Vector`, `Double`, `Collection`) have no page in Deltille's documentation and cannot be symbol-linked; reference them with inline code
+- Article filenames must not collide with symbol names (`Rotation.md` collides with the `Rotation` protocol; the rotation article is `Rotating.md`)
+- Link articles from task groups with `[Title](<doc:Filename>)` references, not double backticks
+
+## Validation
+
+A change that touches public API or the catalog is not done until the documentation converts with zero warnings and zero errors. Broken links, ambiguous links and article/symbol collisions all surface as warnings:
+
+```bash
+# 1. Generate symbol graphs (includes dependency modules)
+swift build --target Deltille \
+    -Xswiftc -emit-symbol-graph \
+    -Xswiftc -emit-symbol-graph-dir -Xswiftc <symbols-dir>
+
+# 2. Keep only Deltille's graphs; multiple root modules produce warnings
+mkdir <main-symbols-dir>
+cp <symbols-dir>/Deltille*.symbols.json <main-symbols-dir>/
+
+# 3. Convert
+xcrun docc convert Sources/Deltille/Documentation.docc \
+    --additional-symbol-graph-dir <main-symbols-dir> \
+    --fallback-display-name Deltille \
+    --fallback-bundle-identifier com.zilmarinen.deltille \
+    --output-path <output-dir>
+```
+
+Doc comments are embedded in the symbol graph: regenerate the symbol graph after editing any doc comment, before converting.
 
 # Documentation
 
